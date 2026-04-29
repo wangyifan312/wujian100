@@ -1,0 +1,6 @@
+*/out/
+*/out/**
+*.vcd
+*.vpd
+*.fsdb
+*.log

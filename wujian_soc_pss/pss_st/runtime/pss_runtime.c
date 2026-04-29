@@ -1,0 +1,330 @@
+#include "pss_runtime.h"
+
+#include "stdio.h"
+#include "vtimer.h"
+#include "datatype.h"
+#include "sw_runtime_sync.h"
+
+#define USI0_BADDR  0x50028000U
+#define USI1_BADDR  0x60028000U
+#define REG32(addr) *((volatile unsigned int *)(addr))
+
+#define USI_CTRL    0x00U
+#define MODE_SEL    0x04U
+#define TX_FIFO     0x08U
+#define RX_FIFO     0x08U
+#define FIFO_STA    0x0cU
+#define CLK_DIV0    0x10U
+#define UART_CTRL   0x18U
+#define UART_STA    0x1cU
+
+#define TIMER1_BASE   0x50000000U
+#define TIMER1_LOAD   0x00U
+#define TIMER1_CTRL   0x08U
+#define TIMER1_EOI    0x0cU
+#define TIMER1_STAT   0x10U
+
+#define DMAC0_BASE      0x40000000U
+#define DMAC_CH_STRIDE  0x30U
+#define DMAC_SAR        0x00U
+#define DMAC_DAR        0x04U
+#define DMAC_CHCTRLA    0x08U
+#define DMAC_CHCTRLB    0x0cU
+#define DMAC_CHINTM     0x10U
+#define DMAC_CHINTS     0x14U
+#define DMAC_CHINTC     0x18U
+#define DMAC_CHSREQ     0x1cU
+#define DMAC_CHEN       0x20U
+#define DMAC_DMACCFG    0x33cU
+
+#define PSS_DMA_SRC_BASE   0x00005000U
+#define PSS_DMA_DST_BASE   0x20025000U
+#define PSS_DMA_SLOT_STRIDE 0x20U
+
+static volatile unsigned int pss_mem_log[16];
+
+static void pss_soc_fail(void)
+{
+  wj100_sw_test_stage(WJ100_SW_STAGE_FAIL);
+  wj100_sw_test_signature(0xdead0001U);
+  wj100_sw_test_done(0x0000fa11U);
+  printf("PSS WJ100 fail\n");
+  sim_fail();
+  while (1) {
+  }
+}
+
+static void pss_soc_uart_tx(unsigned char payload)
+{
+  unsigned int reg;
+  unsigned int tx_empty;
+  unsigned int uart_busy;
+
+  printf("PSS WJ100 UART TX payload=0x%02x\n", payload);
+  REG32(USI0_BADDR + TX_FIFO) = payload;
+
+  do {
+    reg = REG32(USI0_BADDR + FIFO_STA);
+    tx_empty = reg & 0x1U;
+
+    reg = REG32(USI0_BADDR + UART_STA);
+    uart_busy = reg & 0x1U;
+  } while ((tx_empty == 0U) || (uart_busy == 1U));
+}
+
+static void pss_soc_uart_rx_check(unsigned char expected)
+{
+  unsigned int reg;
+  unsigned int rx_empty;
+  unsigned int observed;
+  unsigned int timeout;
+
+  timeout = 2000000U;
+  do {
+    reg = REG32(USI1_BADDR + FIFO_STA);
+    rx_empty = reg & 0x4U;
+    if (rx_empty == 0U) {
+      observed = REG32(USI1_BADDR + RX_FIFO) & 0xffU;
+      printf("PSS WJ100 UART RX observed=0x%02x expected=0x%02x\n", observed, expected);
+      if (observed != expected) {
+        pss_soc_fail();
+      }
+      return;
+    }
+    timeout--;
+  } while (timeout != 0U);
+
+  printf("PSS WJ100 UART RX timeout expected=0x%02x\n", expected);
+  pss_soc_fail();
+}
+
+static void pss_soc_timer_poll(unsigned int load_count)
+{
+  unsigned int status;
+  unsigned int timeout;
+
+  if (load_count == 0U) {
+    load_count = 1U;
+  }
+
+  REG32(TIMER1_BASE + TIMER1_CTRL) = 0x2U;
+  REG32(TIMER1_BASE + TIMER1_LOAD) = load_count;
+  REG32(TIMER1_BASE + TIMER1_CTRL) = 0x3U;
+
+  timeout = 2000000U + load_count;
+  do {
+    status = REG32(TIMER1_BASE + TIMER1_STAT);
+    if ((status & 0x1U) != 0U) {
+      break;
+    }
+    timeout--;
+  } while (timeout != 0U);
+
+  if ((status & 0x1U) == 0U) {
+    printf("PSS WJ100 timer timeout load=0x%04x status=0x%08x\n", load_count, status);
+    pss_soc_fail();
+  }
+
+  (void)REG32(TIMER1_BASE + TIMER1_EOI);
+  REG32(TIMER1_BASE + TIMER1_CTRL) = 0x2U;
+  printf("PSS WJ100 timer poll done load=0x%04x\n", load_count);
+}
+
+static void pss_soc_mem_write(unsigned int slot, unsigned int data)
+{
+  unsigned int index;
+
+  index = slot & 0xfU;
+  pss_mem_log[index] = data & 0xffffU;
+  printf("PSS WJ100 mem write slot=%u data=0x%04x\n", index, data & 0xffffU);
+}
+
+static void pss_soc_mem_check(unsigned int slot, unsigned int expected)
+{
+  unsigned int index;
+  unsigned int observed;
+
+  index = slot & 0xfU;
+  observed = pss_mem_log[index] & 0xffffU;
+  printf("PSS WJ100 mem check slot=%u observed=0x%04x expected=0x%04x\n",
+         index, observed, expected & 0xffffU);
+  if (observed != (expected & 0xffffU)) {
+    pss_soc_fail();
+  }
+}
+
+static void pss_soc_dma_memcpy(unsigned int slot, unsigned int words)
+{
+  unsigned int index;
+  unsigned int count;
+  unsigned int src_addr;
+  unsigned int dst_addr;
+  unsigned int i;
+  unsigned int expected;
+  unsigned int observed;
+  unsigned int status;
+  unsigned int timeout;
+  unsigned int ch_base;
+  unsigned int byte_len;
+
+  index = slot & 0x7U;
+  count = words & 0xffU;
+
+  if (count == 0U) {
+    count = 1U;
+  }
+  if (count > 8U) {
+    count = 8U;
+  }
+
+  src_addr = PSS_DMA_SRC_BASE + index * PSS_DMA_SLOT_STRIDE;
+  dst_addr = PSS_DMA_DST_BASE + index * PSS_DMA_SLOT_STRIDE;
+
+  for (i = 0U; i < count; ++i) {
+    expected = 0xa5000000U | (index << 12) | (count << 4) | i;
+    REG32(src_addr + i * 4U) = expected;
+    REG32(dst_addr + i * 4U) = 0U;
+  }
+
+  ch_base = DMAC0_BASE;
+  byte_len = count * 4U;
+
+  REG32(ch_base + DMAC_CHEN) = 0U;
+  REG32(ch_base + DMAC_CHINTC) = 0x1fU;
+  REG32(ch_base + DMAC_SAR) = src_addr;
+  REG32(ch_base + DMAC_DAR) = dst_addr;
+  REG32(ch_base + DMAC_CHCTRLA) = ((byte_len - 1U) << 12) | 0xAU;
+  REG32(ch_base + DMAC_CHCTRLB) = 0x4U;
+  REG32(ch_base + DMAC_CHINTM) = 0x13U;
+  REG32(ch_base + DMAC_CHEN) = 0x1U;
+  REG32(DMAC0_BASE + DMAC_DMACCFG) = 0x1U;
+  REG32(ch_base + DMAC_CHSREQ) = 0x1U;
+
+  timeout = 2000000U + byte_len * 32U;
+  do {
+    status = REG32(ch_base + DMAC_CHINTS);
+    if (status == 0xeU) {
+      break;
+    }
+    timeout--;
+  } while (timeout != 0U);
+
+  if (status != 0xeU) {
+    printf("PSS WJ100 DMA timeout slot=%u words=%u status=0x%08x\n",
+           index, count, status);
+    pss_soc_fail();
+  }
+
+  for (i = 0U; i < count; ++i) {
+    expected = REG32(src_addr + i * 4U);
+    observed = REG32(dst_addr + i * 4U);
+    if (observed != expected) {
+      printf("PSS WJ100 DMA mismatch slot=%u idx=%u observed=0x%08x expected=0x%08x\n",
+             index, i, observed, expected);
+      pss_soc_fail();
+    }
+  }
+
+  REG32(ch_base + DMAC_CHINTC) = 0x1fU;
+  REG32(ch_base + DMAC_CHSREQ) = 0U;
+  REG32(ch_base + DMAC_CHEN) = 0U;
+  printf("PSS WJ100 DMA memcpy done slot=%u words=%u\n", index, count);
+}
+
+void pss_soc_boot(const char *top_action, const char *seed)
+{
+  wj100_sw_test_start(WJ100_SW_SYNC_MAGIC);
+  wj100_sw_test_stage(WJ100_SW_STAGE_BOOT);
+  printf("PSS WJ100 SoC boot top_action=%s seed=%s\n", top_action, seed);
+}
+
+void pss_soc_uart_config(void)
+{
+  wj100_sw_test_stage(WJ100_SW_STAGE_UART_CONFIG);
+  REG32(USI0_BADDR + MODE_SEL) = 0x0U;
+  REG32(USI0_BADDR + CLK_DIV0) = 0x81U;
+  REG32(USI0_BADDR + UART_CTRL) = 0x3U;
+  REG32(USI0_BADDR + USI_CTRL) = 0x7U;
+
+  REG32(USI1_BADDR + MODE_SEL) = 0x0U;
+  REG32(USI1_BADDR + CLK_DIV0) = 0x81U;
+  REG32(USI1_BADDR + UART_CTRL) = 0x3U;
+  REG32(USI1_BADDR + USI_CTRL) = 0xbU;
+
+  printf("PSS WJ100 UART configured in loopback path\n");
+}
+
+void pss_soc_timer_prepare(void)
+{
+  wj100_sw_test_stage(WJ100_SW_STAGE_TIMER_PREP);
+  REG32(TIMER1_BASE + TIMER1_CTRL) = 0x2U;
+  (void)REG32(TIMER1_BASE + TIMER1_EOI);
+  printf("PSS WJ100 timer prepared\n");
+}
+
+void pss_soc_execute_action(const pss_soc_action_t *action, pss_soc_stats_t *stats)
+{
+  wj100_sw_test_stage(WJ100_SW_STAGE_ACTION | (action->op & 0xffU));
+  switch (action->op) {
+  case PSS_SOC_UART_TX:
+    pss_soc_uart_tx((unsigned char)(action->p0 & 0xffU));
+    stats->uart_tx++;
+    break;
+  case PSS_SOC_UART_RX_CHECK:
+    pss_soc_uart_rx_check((unsigned char)(action->p0 & 0xffU));
+    stats->uart_rx_check++;
+    break;
+  case PSS_SOC_TIMER_POLL:
+    pss_soc_timer_poll(action->p0 & 0xffffU);
+    stats->timer_poll++;
+    break;
+  case PSS_SOC_MEM_WRITE:
+    pss_soc_mem_write(action->p0 & 0xffU, action->p1 & 0xffffU);
+    stats->mem_write++;
+    break;
+  case PSS_SOC_MEM_CHECK:
+    pss_soc_mem_check(action->p0 & 0xffU, action->p1 & 0xffffU);
+    stats->mem_check++;
+    break;
+  case PSS_SOC_DMA_MEMCPY:
+    pss_soc_dma_memcpy(action->p0 & 0xffU, action->p1 & 0xffU);
+    stats->dma_memcpy++;
+    break;
+  default:
+    pss_soc_fail();
+    break;
+  }
+}
+
+void pss_soc_finalize(const pss_soc_stats_t *stats, const pss_soc_expected_t *expected)
+{
+  uint32_t signature;
+
+  if (stats->uart_tx != expected->uart_tx ||
+      stats->uart_rx_check != expected->uart_rx_check ||
+      stats->timer_poll != expected->timer_poll ||
+      stats->mem_write != expected->mem_write ||
+      stats->mem_check != expected->mem_check ||
+      stats->dma_memcpy != expected->dma_memcpy) {
+    printf("PSS WJ100 count mismatch tx=%u/%u rx=%u/%u timer=%u/%u mem_wr=%u/%u mem_chk=%u/%u dma=%u/%u\n",
+           stats->uart_tx, expected->uart_tx,
+           stats->uart_rx_check, expected->uart_rx_check,
+           stats->timer_poll, expected->timer_poll,
+           stats->mem_write, expected->mem_write,
+           stats->mem_check, expected->mem_check,
+           stats->dma_memcpy, expected->dma_memcpy);
+    pss_soc_fail();
+  }
+
+  signature = ((stats->uart_tx & 0xffU) << 24) |
+              ((stats->timer_poll & 0xffU) << 16) |
+              ((stats->dma_memcpy & 0xffU) << 8) |
+              (stats->mem_write & 0xffU);
+  wj100_sw_test_stage(WJ100_SW_STAGE_FINALIZE);
+  wj100_sw_test_signature(signature);
+  wj100_sw_test_done(0x0000d06eU);
+  printf("PSS WJ100 scenario done tx=%u rx=%u timer=%u mem_wr=%u mem_chk=%u dma=%u\n",
+         stats->uart_tx, stats->uart_rx_check, stats->timer_poll,
+         stats->mem_write, stats->mem_check, stats->dma_memcpy);
+  sim_end();
+}

@@ -1,0 +1,250 @@
+import std_pkg::*;
+
+component pss_top {
+  sv_executable sim_executable;
+  executor_pkg::executor_c<> sim_thread;
+
+  exec init {
+    sim_thread.set_executable(sim_executable);
+    this.set_executor(sim_thread);
+    sim_thread.sv_inst_id = this.get_path();
+  };
+
+  function void pss_soc_boot();
+  function void pss_soc_uart_config();
+  function void pss_soc_timer_config();
+  function void pss_soc_uart_tx(input bit[8] payload);
+  function void pss_soc_uart_rx_check(input bit[8] payload);
+  function void pss_soc_timer_poll(input bit[16] load_count);
+  function void pss_soc_mem_write(input bit[8] slot, input bit[16] data);
+  function void pss_soc_mem_check(input bit[8] slot, input bit[16] data);
+  function void pss_soc_dma_memcpy(input bit[8] slot, input bit[8] words);
+  function void pss_soc_done();
+
+  import SV function pss_soc_boot;
+  import SV function pss_soc_uart_config;
+  import SV function pss_soc_timer_config;
+  import SV function pss_soc_uart_tx;
+  import SV function pss_soc_uart_rx_check;
+  import SV function pss_soc_timer_poll;
+  import SV function pss_soc_mem_write;
+  import SV function pss_soc_mem_check;
+  import SV function pss_soc_dma_memcpy;
+  import SV function pss_soc_done;
+
+  action boot_soc_a {
+    exec body {
+      comp.pss_soc_boot();
+      message(NONE, "PSS WJ100 SoC boot");
+    };
+  };
+
+  action config_uart_a {
+    exec body {
+      comp.pss_soc_uart_config();
+      message(NONE, "PSS WJ100 SoC UART config");
+    };
+  };
+
+  action config_timer_a {
+    exec body {
+      comp.pss_soc_timer_config();
+      message(NONE, "PSS WJ100 SoC timer config");
+    };
+  };
+
+  action core_uart_tx_a {
+    rand bit[8] payload;
+
+    constraint payload in [1..255];
+
+    exec body {
+      comp.pss_soc_uart_tx(payload);
+      message(NONE, "PSS WJ100 SoC UART TX payload=%d", payload);
+    };
+  };
+
+  action core_uart_rx_check_a {
+    rand bit[8] payload;
+
+    constraint payload in [1..255];
+
+    exec body {
+      comp.pss_soc_uart_rx_check(payload);
+      message(NONE, "PSS WJ100 SoC UART RX check payload=%d", payload);
+    };
+  };
+
+  action timer_poll_a {
+    rand bit[16] load_count;
+
+    constraint load_count in [64..1024];
+
+    exec body {
+      comp.pss_soc_timer_poll(load_count);
+      message(NONE, "PSS WJ100 SoC timer poll load_count=%d", load_count);
+    };
+  };
+
+  action soc_mem_write_a {
+    rand bit[8] slot;
+    rand bit[16] data;
+
+    constraint slot in [0..7];
+    constraint data in [1..65535];
+
+    exec body {
+      comp.pss_soc_mem_write(slot, data);
+      message(NONE, "PSS WJ100 SoC mem write slot=%d data=%d", slot, data);
+    };
+  };
+
+  action soc_mem_check_a {
+    rand bit[8] slot;
+    rand bit[16] data;
+
+    constraint slot in [0..7];
+    constraint data in [1..65535];
+
+    exec body {
+      comp.pss_soc_mem_check(slot, data);
+      message(NONE, "PSS WJ100 SoC mem check slot=%d data=%d", slot, data);
+    };
+  };
+
+  action dma_memcpy_a {
+    rand bit[8] slot;
+    rand bit[8] words;
+
+    constraint slot in [0..7];
+    constraint words in [1..8];
+
+    exec body {
+      comp.pss_soc_dma_memcpy(slot, words);
+      message(NONE, "PSS WJ100 SoC DMA memcpy slot=%d words=%d", slot, words);
+    };
+  };
+
+  action done_a {
+    exec body {
+      comp.pss_soc_done();
+      message(NONE, "PSS WJ100 SoC mixed scenario done");
+    };
+  };
+
+  action core_tx_rx_pair_a {
+    rand bit[8] pair_payload;
+
+    constraint pair_payload in [1..255];
+
+    activity {
+      do core_uart_tx_a with {
+        payload == pair_payload;
+      };
+      do core_uart_rx_check_a with {
+        payload == pair_payload;
+      };
+    };
+  };
+
+  action mem_write_check_pair_a {
+    rand bit[8] pair_slot;
+    rand bit[16] pair_data;
+
+    constraint pair_slot in [0..7];
+    constraint pair_data in [1..65535];
+
+    activity {
+      do soc_mem_write_a with {
+        slot == pair_slot;
+        data == pair_data;
+      };
+      do soc_mem_check_a with {
+        slot == pair_slot;
+        data == pair_data;
+      };
+    };
+  };
+
+  action timer_then_mem_pair_a {
+    activity {
+      do timer_poll_a;
+      do mem_write_check_pair_a;
+    };
+  };
+
+  action mem_then_timer_pair_a {
+    activity {
+      do mem_write_check_pair_a;
+      do timer_poll_a;
+    };
+  };
+
+  action dma_then_mem_pair_a {
+    activity {
+      do dma_memcpy_a;
+      do mem_write_check_pair_a;
+    };
+  };
+
+  action mem_then_dma_pair_a {
+    activity {
+      do mem_write_check_pair_a;
+      do dma_memcpy_a;
+    };
+  };
+
+  action soc_random_window_a {
+    activity {
+      select {
+        do core_tx_rx_pair_a;
+        do mem_write_check_pair_a;
+        do timer_poll_a;
+        do dma_memcpy_a;
+        do timer_then_mem_pair_a;
+        do mem_then_timer_pair_a;
+        do dma_then_mem_pair_a;
+        do mem_then_dma_pair_a;
+      };
+    };
+  };
+
+  action scenario_soc_smoke_a {
+    activity {
+      do boot_soc_a;
+      do config_uart_a;
+      do config_timer_a;
+      do mem_write_check_pair_a;
+      do timer_poll_a;
+      do core_tx_rx_pair_a;
+      do done_a;
+    };
+  };
+
+  action scenario_soc_mixed_a {
+    activity {
+      do boot_soc_a;
+      do config_uart_a;
+      do config_timer_a;
+      do mem_write_check_pair_a;
+      do soc_random_window_a;
+      do core_tx_rx_pair_a;
+      do soc_random_window_a;
+      do mem_write_check_pair_a;
+      do done_a;
+    };
+  };
+
+  action scenario_soc_dma_smoke_a {
+    activity {
+      do boot_soc_a;
+      do config_uart_a;
+      do config_timer_a;
+      do dma_memcpy_a;
+      do mem_write_check_pair_a;
+      do timer_poll_a;
+      do core_tx_rx_pair_a;
+      do done_a;
+    };
+  };
+};

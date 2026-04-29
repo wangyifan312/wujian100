@@ -1,0 +1,21 @@
+# Common generated artifacts
+**/build/
+**/__pycache__/
+**/out/
+**/out_*/
+**/*.log
+**/*.vcd
+**/*.vpd
+**/*.fsdb
+**/*.daidir/
+**/simv*
+**/*.key
+**/*.elf
+**/*.hex
+**/*.obj
+**/*.o
+**/*.pat
+
+# Local editor / OS noise
+.DS_Store
+Thumbs.db
