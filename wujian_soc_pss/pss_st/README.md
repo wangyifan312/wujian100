@@ -4,11 +4,11 @@
 
 ## 目标
 
-第一版目标不是做完整 `PSS coverage` 平台，而是先把下面这条链跑通：
+当前默认目标是把下面这条 `PSS + real-core + UVM passive checking` 链路稳定跑通：
 
 - `PSS` 建模 `UART + Timer + Memory` 跨资源场景
 - `Perspec` 随机求解 SoC 场景
-- 解析 `Perspec` 生成结果，生成调用 `runtime/pss_runtime.*` API 的 bare-metal C
+- 默认直接生成调用 `runtime/pss_runtime.*` API 的 bare-metal C
 - 用 `../dv/uvm_st` 装载程序并让真实 `E902` 执行
 - `UVM` 保留 SoC 外部检查与 PASS/FAIL 收尾
 
@@ -22,6 +22,10 @@
   - 通过 polling 等待状态位
 - `Memory log`
   - 通过 bare-metal C 中的 `pss_mem_log[]` 做 write/check
+- `DMA mem2mem`
+  - 当前 direct-C runtime 把 DMA source/destination buffer 固定在 `DSRAM0/1/2` 地址窗内
+  - 不允许把 DMA buffer 放到 `ISRAM`，因为 `test.pat` 指令镜像就在 `ISRAM` 执行
+  - 如果 DMA buffer 越界到非 `DSRAM` 区域，runtime 会直接报错退出
 
 ## 场景骨架
 
@@ -50,22 +54,85 @@ boot
 - `core_tx_rx_pair_a`
 - `mem_write_check_pair_a`
 - `timer_poll_a`
+- `dma_memcpy_a`
 - `timer_then_mem_pair_a`
 - `mem_then_timer_pair_a`
+- `dma_then_mem_pair_a`
+- `mem_then_dma_pair_a`
 
 ## 目录内容
 
 - `model/pss_top.pss`
-  - `PSS` SoC 场景模型
+  - 默认 `direct_c` 模式的 `PSS` SoC 场景模型
+- `model/pss_top_legacy.pss`
+  - `legacy_python` fallback 模式使用的旧 `SV import` 模型
 - `model/init.psf`
   - 最小 `Perspec` 初始化文件
 - `runtime/pss_runtime.h`
 - `runtime/pss_runtime.c`
   - `wujian100_open` 目标 SoC 的稳定动作映射层
+  - 同时承载 legacy action-table flow 和 direct-C flow 的统一执行入口
 - `scripts/generate_wj100_real_core_c.py`
   - 解析 `Perspec` 输出并生成调用 runtime API 的 testcase 主体
+  - 仅用于 `legacy_python` fallback
 - `scripts/run_real_core_vcs.sh`
   - 一键求解、转换、编译、仿真
+
+## PSS Flow Mode
+
+当前 real-core flow 支持两种模式：
+
+### `direct_c`
+
+默认模式。
+
+流程如下：
+
+```text
+pss_top.pss
+  -> Perspec target C generation
+  -> generated C calls pss_soc_direct_action()
+  -> pss_runtime.c dispatches to real register-level operations
+  -> E902 executes the testcase
+  -> UVM monitors/checkers passively validate behavior
+```
+
+这里：
+
+- `PSS` 负责场景建模与 action 调度
+- `pss_runtime.c` 负责把 action 映射为真实寄存器访问
+- `UVM` 继续负责被动观测、检查和收尾
+
+运行示例：
+
+```bash
+cd /root/Project_seu/wujian_100/wujian_soc_pss/pss_st
+PSS_FLOW_MODE=direct_c TOP_ACTION=scenario_soc_smoke_a SEED=123 \
+  bash ./scripts/run_real_core_vcs.sh
+```
+
+### `legacy_python`
+
+回退模式。
+
+流程如下：
+
+```text
+pss_top_legacy.pss
+  -> Perspec generate
+  -> generate_wj100_real_core_c.py
+  -> generated bare-metal C
+  -> E902 executes the testcase
+  -> UVM passive checking
+```
+
+运行示例：
+
+```bash
+cd /root/Project_seu/wujian_100/wujian_soc_pss/pss_st
+PSS_FLOW_MODE=legacy_python TOP_ACTION=scenario_soc_smoke_a SEED=123 \
+  bash ./scripts/run_real_core_vcs.sh
+```
 
 ## 运行
 
@@ -104,12 +171,14 @@ TOOL_PATH=/abs/path/to/another/toolchain TOP_ACTION=scenario_soc_smoke_a SEED=12
 
 - `build/perspec_generate_<time>.log`
   - `Perspec` 求解日志
+- `build/test_sv_<time>/...`
+  - `direct_c` 模式下的 `Perspec` 目标代码输出目录
 - `build/generated_case_<time>/wj100_pss_soc_case.c`
-  - 转换得到的 bare-metal C
+  - `legacy_python` 模式下转换得到的 bare-metal C
 - `build/trace_<time>/scenario_trace.json`
-  - 场景动作轨迹
+  - `legacy_python` 模式下的场景动作轨迹
 - `build/vector_<time>/uart_expected.json`
-  - UART 预期统计
+  - `legacy_python` 模式下的 UART 预期统计
 - `build/uvm_run_<time>/compile.log`
   - `VCS` 编译日志
 - `build/uvm_run_<time>/sim.log`
@@ -117,8 +186,9 @@ TOOL_PATH=/abs/path/to/another/toolchain TOP_ACTION=scenario_soc_smoke_a SEED=12
 
 ## 当前限制
 
-- 第一版只做 `UART + Timer + Memory`
+- 第一版主要覆盖 `UART + Timer + Memory + DMA(mem2mem)`
 - `UART RX` 检查依赖 `USI0 -> USI1` loopback，不是独立外部串口字节注入
 - 还没有完整 `behavioral coverage` 统计，只保留 `scenario_trace.json`
-- 还没有把 `DMA/GPIO/PMU/RTC/WDT` 纳入 `PSS` 模型
+- `DMA` 已纳入 direct-C 模型，但当前只支持 runtime 预留的 `DSRAM` buffer window，不支持任意地址空间随机化
+- 还没有把 `GPIO/PMU/RTC/WDT` 纳入 `PSS` 模型
 - 默认文档和脚本都以 `/root/Project_seu/riscv_toolchain` 为主；旧的 `/root/Project_seu/tools/xuantie/...` 不再作为主路径

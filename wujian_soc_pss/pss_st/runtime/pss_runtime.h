@@ -39,5 +39,7 @@ void pss_soc_uart_config(void);
 void pss_soc_timer_prepare(void);
 void pss_soc_execute_action(const pss_soc_action_t *action, pss_soc_stats_t *stats);
 void pss_soc_finalize(const pss_soc_stats_t *stats, const pss_soc_expected_t *expected);
+void pss_soc_direct_action(unsigned int op, unsigned int p0, unsigned int p1);
+void pss_soc_finalize_direct(void);
 
 #endif

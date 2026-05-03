@@ -1,3 +1,5 @@
++incdir+../../wujian_soc_pss/dv/uvm_st/env
++incdir+../../wujian_soc_pss/dv/uvm_st/test
 ../../wujian_soc_pss/dv/uvm_st/env/if/wj100_ahb_mon_if.sv
 ../../wujian_soc_pss/dv/uvm_st/env/if/wj100_ctrl_if.sv
 ../../wujian_soc_pss/dv/uvm_st/env/if/wj100_gpio_mon_if.sv

@@ -3,11 +3,12 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PROJECT_ROOT=$(cd "${SCRIPT_DIR}/../../.." && pwd)
+WORKSPACE_ROOT=$(cd "${SCRIPT_DIR}/../../../.." && pwd)
 WJ100_ROOT="${WJ100_ROOT:-${PROJECT_ROOT}/wujian100_open}"
 
 OUT_DIR="${SCRIPT_DIR}/out"
 SW_TEST=""
-TOOL_PATH_DEFAULT="${PROJECT_ROOT}/riscv_toolchain"
+TOOL_PATH_DEFAULT="${WORKSPACE_ROOT}/riscv_toolchain"
 TOOL_PATH_VALUE="${TOOL_PATH:-${TOOL_PATH_DEFAULT}}"
 CPU_MODEL="e902m"
 

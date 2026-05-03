@@ -37,11 +37,17 @@
 #define DMAC_CHEN       0x20U
 #define DMAC_DMACCFG    0x33cU
 
-#define PSS_DMA_SRC_BASE   0x00005000U
+#define WJ100_DSRAM_BASE  0x20000000U
+#define WJ100_DSRAM_LIMIT 0x20030000U
+
+/* Keep DMA source data out of ISRAM because direct-C tests execute there. */
+#define PSS_DMA_SRC_BASE   0x20024000U
 #define PSS_DMA_DST_BASE   0x20025000U
 #define PSS_DMA_SLOT_STRIDE 0x20U
 
 static volatile unsigned int pss_mem_log[16];
+static pss_soc_stats_t g_direct_stats;
+static pss_soc_expected_t g_direct_expected;
 
 static void pss_soc_fail(void)
 {
@@ -51,6 +57,34 @@ static void pss_soc_fail(void)
   printf("PSS WJ100 fail\n");
   sim_fail();
   while (1) {
+  }
+}
+
+static unsigned int pss_addr_in_dsram(unsigned int addr, unsigned int size_bytes)
+{
+  unsigned int end_addr;
+
+  if (size_bytes == 0U) {
+    return 0U;
+  }
+
+  end_addr = addr + size_bytes - 1U;
+  if (end_addr < addr) {
+    return 0U;
+  }
+
+  return (addr >= WJ100_DSRAM_BASE) && (end_addr < WJ100_DSRAM_LIMIT);
+}
+
+static void pss_soc_validate_dma_window(unsigned int src_addr,
+                                        unsigned int dst_addr,
+                                        unsigned int byte_len)
+{
+  if (!pss_addr_in_dsram(src_addr, byte_len) ||
+      !pss_addr_in_dsram(dst_addr, byte_len)) {
+    printf("PSS WJ100 DMA buffer must stay in DSRAM src=0x%08x dst=0x%08x bytes=%u\n",
+           src_addr, dst_addr, byte_len);
+    pss_soc_fail();
   }
 }
 
@@ -188,6 +222,7 @@ static void pss_soc_dma_memcpy(unsigned int slot, unsigned int words)
 
   ch_base = DMAC0_BASE;
   byte_len = count * 4U;
+  pss_soc_validate_dma_window(src_addr, dst_addr, byte_len);
 
   REG32(ch_base + DMAC_CHEN) = 0U;
   REG32(ch_base + DMAC_CHINTC) = 0x1fU;
@@ -229,6 +264,33 @@ static void pss_soc_dma_memcpy(unsigned int slot, unsigned int words)
   REG32(ch_base + DMAC_CHSREQ) = 0U;
   REG32(ch_base + DMAC_CHEN) = 0U;
   printf("PSS WJ100 DMA memcpy done slot=%u words=%u\n", index, count);
+}
+
+static void pss_soc_direct_expect(unsigned int op)
+{
+  switch ((pss_soc_op_t)op) {
+  case PSS_SOC_UART_TX:
+    g_direct_expected.uart_tx++;
+    break;
+  case PSS_SOC_UART_RX_CHECK:
+    g_direct_expected.uart_rx_check++;
+    break;
+  case PSS_SOC_TIMER_POLL:
+    g_direct_expected.timer_poll++;
+    break;
+  case PSS_SOC_MEM_WRITE:
+    g_direct_expected.mem_write++;
+    break;
+  case PSS_SOC_MEM_CHECK:
+    g_direct_expected.mem_check++;
+    break;
+  case PSS_SOC_DMA_MEMCPY:
+    g_direct_expected.dma_memcpy++;
+    break;
+  default:
+    pss_soc_fail();
+    break;
+  }
 }
 
 void pss_soc_boot(const char *top_action, const char *seed)
@@ -294,6 +356,23 @@ void pss_soc_execute_action(const pss_soc_action_t *action, pss_soc_stats_t *sta
     pss_soc_fail();
     break;
   }
+}
+
+void pss_soc_direct_action(unsigned int op, unsigned int p0, unsigned int p1)
+{
+  pss_soc_action_t action;
+
+  action.op = (pss_soc_op_t)op;
+  action.p0 = p0;
+  action.p1 = p1;
+
+  pss_soc_direct_expect(op);
+  pss_soc_execute_action(&action, &g_direct_stats);
+}
+
+void pss_soc_finalize_direct(void)
+{
+  pss_soc_finalize(&g_direct_stats, &g_direct_expected);
 }
 
 void pss_soc_finalize(const pss_soc_stats_t *stats, const pss_soc_expected_t *expected)

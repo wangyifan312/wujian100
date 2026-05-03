@@ -1,56 +1,32 @@
 import std_pkg::*;
 
 component pss_top {
-  sv_executable sim_executable;
-  executor_pkg::executor_c<> sim_thread;
-
-  exec init {
-    sim_thread.set_executable(sim_executable);
-    this.set_executor(sim_thread);
-    sim_thread.sv_inst_id = this.get_path();
-  };
-
-  function void pss_soc_boot();
-  function void pss_soc_uart_config();
-  function void pss_soc_timer_config();
-  function void pss_soc_uart_tx(input bit[8] payload);
-  function void pss_soc_uart_rx_check(input bit[8] payload);
-  function void pss_soc_timer_poll(input bit[16] load_count);
-  function void pss_soc_mem_write(input bit[8] slot, input bit[16] data);
-  function void pss_soc_mem_check(input bit[8] slot, input bit[16] data);
-  function void pss_soc_dma_memcpy(input bit[8] slot, input bit[8] words);
-  function void pss_soc_done();
-
-  import SV function pss_soc_boot;
-  import SV function pss_soc_uart_config;
-  import SV function pss_soc_timer_config;
-  import SV function pss_soc_uart_tx;
-  import SV function pss_soc_uart_rx_check;
-  import SV function pss_soc_timer_poll;
-  import SV function pss_soc_mem_write;
-  import SV function pss_soc_mem_check;
-  import SV function pss_soc_dma_memcpy;
-  import SV function pss_soc_done;
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
 
   action boot_soc_a {
-    exec body {
-      comp.pss_soc_boot();
-      message(NONE, "PSS WJ100 SoC boot");
-    };
+    exec body C = """
+        pss_soc_boot(PSS_TOP_ACTION_NAME, PSS_SEED_VALUE);
+    """;
   };
 
   action config_uart_a {
-    exec body {
-      comp.pss_soc_uart_config();
-      message(NONE, "PSS WJ100 SoC UART config");
-    };
+    exec body C = """
+        pss_soc_uart_config();
+    """;
   };
 
   action config_timer_a {
-    exec body {
-      comp.pss_soc_timer_config();
-      message(NONE, "PSS WJ100 SoC timer config");
-    };
+    exec body C = """
+        pss_soc_timer_prepare();
+    """;
   };
 
   action core_uart_tx_a {
@@ -58,10 +34,9 @@ component pss_top {
 
     constraint payload in [1..255];
 
-    exec body {
-      comp.pss_soc_uart_tx(payload);
-      message(NONE, "PSS WJ100 SoC UART TX payload=%d", payload);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_UART_TX, {{payload}}, 0);
+    """;
   };
 
   action core_uart_rx_check_a {
@@ -69,10 +44,9 @@ component pss_top {
 
     constraint payload in [1..255];
 
-    exec body {
-      comp.pss_soc_uart_rx_check(payload);
-      message(NONE, "PSS WJ100 SoC UART RX check payload=%d", payload);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_UART_RX_CHECK, {{payload}}, 0);
+    """;
   };
 
   action timer_poll_a {
@@ -80,10 +54,9 @@ component pss_top {
 
     constraint load_count in [64..1024];
 
-    exec body {
-      comp.pss_soc_timer_poll(load_count);
-      message(NONE, "PSS WJ100 SoC timer poll load_count=%d", load_count);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_TIMER_POLL, {{load_count}}, 0);
+    """;
   };
 
   action soc_mem_write_a {
@@ -93,10 +66,9 @@ component pss_top {
     constraint slot in [0..7];
     constraint data in [1..65535];
 
-    exec body {
-      comp.pss_soc_mem_write(slot, data);
-      message(NONE, "PSS WJ100 SoC mem write slot=%d data=%d", slot, data);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_MEM_WRITE, {{slot}}, {{data}});
+    """;
   };
 
   action soc_mem_check_a {
@@ -106,10 +78,9 @@ component pss_top {
     constraint slot in [0..7];
     constraint data in [1..65535];
 
-    exec body {
-      comp.pss_soc_mem_check(slot, data);
-      message(NONE, "PSS WJ100 SoC mem check slot=%d data=%d", slot, data);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_MEM_CHECK, {{slot}}, {{data}});
+    """;
   };
 
   action dma_memcpy_a {
@@ -119,17 +90,15 @@ component pss_top {
     constraint slot in [0..7];
     constraint words in [1..8];
 
-    exec body {
-      comp.pss_soc_dma_memcpy(slot, words);
-      message(NONE, "PSS WJ100 SoC DMA memcpy slot=%d words=%d", slot, words);
-    };
+    exec body C = """
+        pss_soc_direct_action(PSS_SOC_DMA_MEMCPY, {{slot}}, {{words}});
+    """;
   };
 
   action done_a {
-    exec body {
-      comp.pss_soc_done();
-      message(NONE, "PSS WJ100 SoC mixed scenario done");
-    };
+    exec body C = """
+        pss_soc_finalize_direct();
+    """;
   };
 
   action core_tx_rx_pair_a {
