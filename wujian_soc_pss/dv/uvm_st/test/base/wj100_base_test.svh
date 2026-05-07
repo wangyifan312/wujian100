@@ -104,12 +104,18 @@ class wj100_base_test extends uvm_test;
   protected function void enable_sw_stage_sync(bit [31:0] start_addr,
                                                bit [31:0] stage_addr,
                                                bit [31:0] done_addr,
-                                               bit [31:0] signature_addr = 32'hffff_ffff);
+                                               bit [31:0] signature_addr = 32'hffff_ffff,
+                                               bit [31:0] op_addr = 32'h2000_7c70,
+                                               bit [31:0] arg0_addr = 32'h2000_7c74,
+                                               bit [31:0] arg1_addr = 32'h2000_7c78);
     env_cfg.enable_sw_stage_sync = 1'b1;
     env_cfg.sw_start_addr = start_addr;
     env_cfg.sw_stage_addr = stage_addr;
     env_cfg.sw_done_addr = done_addr;
     env_cfg.sw_signature_addr = signature_addr;
+    env_cfg.sw_op_addr = op_addr;
+    env_cfg.sw_arg0_addr = arg0_addr;
+    env_cfg.sw_arg1_addr = arg1_addr;
   endfunction
 
   protected function void enable_default_sw_stage_sync();

@@ -1,0 +1,11 @@
+package wj100_timer_pkg {
+
+component timer_c {
+  action timer_poll_a {
+    rand bit[16] load_count;
+
+    constraint load_count in [64..1024];
+  };
+}
+
+}  // package wj100_timer_pkg

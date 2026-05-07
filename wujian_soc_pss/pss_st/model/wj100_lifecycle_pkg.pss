@@ -1,0 +1,13 @@
+package wj100_lifecycle_pkg {
+
+component soc_ctrl_c {
+  action boot_soc_a {};
+
+  action config_uart_a {};
+
+  action config_timer_a {};
+
+  action done_a {};
+}
+
+}  // package wj100_lifecycle_pkg

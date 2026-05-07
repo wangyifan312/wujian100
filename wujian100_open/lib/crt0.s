@@ -42,6 +42,14 @@ __start:
   la  x3,__trap_handler
   csrw mtvec, x3  
 
+  la  x5,__bss_start__
+  la  x6,__bss_end__
+__clear_bss:
+  bgeu x5,x6,__to_main
+  sw   x0,0(x5)
+  addi x5,x5,4
+  j    __clear_bss
+
 __to_main:
 	jal	main
 

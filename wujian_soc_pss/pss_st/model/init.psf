@@ -1,1 +1,7 @@
+-pss wj100_lifecycle_pkg.pss
+-pss wj100_uart_pkg.pss
+-pss wj100_mem_pkg.pss
+-pss wj100_timer_pkg.pss
+-pss wj100_dma_pkg.pss
 -pss pss_top.pss
+-pss wj100_directc_bridge_pkg.pss

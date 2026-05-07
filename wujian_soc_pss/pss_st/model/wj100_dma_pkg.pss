@@ -1,0 +1,13 @@
+package wj100_dma_pkg {
+
+component dma_c {
+  action dma_memcpy_a {
+    rand bit[8] slot;
+    rand bit[8] words;
+
+    constraint slot in [0..7];
+    constraint words in [1..8];
+  };
+}
+
+}  // package wj100_dma_pkg

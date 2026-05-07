@@ -1,0 +1,32 @@
+package wj100_uart_pkg {
+
+component uart_c {
+  action core_uart_tx_a {
+    rand bit[8] payload;
+
+    constraint payload in [1..255];
+  };
+
+  action core_uart_rx_check_a {
+    rand bit[8] payload;
+
+    constraint payload in [1..255];
+  };
+
+  action core_tx_rx_pair_a {
+    rand bit[8] pair_payload;
+
+    constraint pair_payload in [1..255];
+
+    activity {
+      do core_uart_tx_a with {
+        payload == pair_payload;
+      };
+      do core_uart_rx_check_a with {
+        payload == pair_payload;
+      };
+    };
+  };
+}
+
+}  // package wj100_uart_pkg

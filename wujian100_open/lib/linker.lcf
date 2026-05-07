@@ -33,7 +33,10 @@ SECTIONS {
     } >MEM1
     .bss :
     {
-        *(.bss) *.(COMMON)
+        __bss_start__ = .;
+        *(.bss*)
+        *(COMMON)
+        __bss_end__ = .;
     } >MEM1
     .rodata :  {   *( .rodata* ) } >MEM1
     .rand :

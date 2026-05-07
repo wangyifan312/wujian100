@@ -63,11 +63,17 @@ boot
 ## 目录内容
 
 - `model/pss_top.pss`
-  - 默认 `direct_c` 模式的 `PSS` SoC 场景模型
+  - `direct_c` 模式默认求解顶层
+  - 显式实例化 `soc_ctrl / uart0 / timer0 / mem0 / dma0`
+  - 在顶层完成 SoC 场景装配与跨资源组合动作
+- `model/wj100_*_pkg.pss`
+  - `direct_c` 模式默认使用的分包模型
+  - 当前按 `lifecycle / uart / timer / mem / dma / directc_bridge` 拆分
+  - 资源包定义独立可复用 `component`，bridge 包只做 direct-C realization
 - `model/pss_top_legacy.pss`
   - `legacy_python` fallback 模式使用的旧 `SV import` 模型
 - `model/init.psf`
-  - 最小 `Perspec` 初始化文件
+  - `direct_c` 分包模型的 `Perspec` filelist 入口
 - `runtime/pss_runtime.h`
 - `runtime/pss_runtime.c`
   - `wujian100_open` 目标 SoC 的稳定动作映射层
@@ -89,7 +95,8 @@ boot
 流程如下：
 
 ```text
-pss_top.pss
+init.psf
+  -> package-split PSS model
   -> Perspec target C generation
   -> generated C calls pss_soc_direct_action()
   -> pss_runtime.c dispatches to real register-level operations

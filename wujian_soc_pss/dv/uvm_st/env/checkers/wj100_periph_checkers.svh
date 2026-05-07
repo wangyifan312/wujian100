@@ -35,6 +35,9 @@ class wj100_uart_checker extends uvm_component;
       byte unsigned observed;
       observed = txn.data[7:0];
       rx_count++;
+      `uvm_info("UART_CHK",
+                $sformatf("RX FIFO read payload=0x%02x", observed),
+                UVM_HIGH)
       if (exp_rx_q.size() == 0) begin
         `uvm_error("UART_CHK",
                    $sformatf("Unexpected RX byte 0x%02x with empty expectation queue", observed))

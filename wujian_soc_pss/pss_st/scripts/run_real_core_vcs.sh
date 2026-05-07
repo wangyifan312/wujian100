@@ -8,6 +8,7 @@ PROJECT_ROOT="${PROJECT_ROOT:-/root/Project_seu}"
 WJ100_ROOT="${WJ100_ROOT:-$REPO_ROOT/wujian100_open}"
 WJ100_DV_ROOT="${WJ100_DV_ROOT:-$REPO_ROOT/wujian_soc_pss/dv/uvm_st}"
 MODEL_DIR="$PSS_ROOT/model"
+MODEL_INIT_PSF="$MODEL_DIR/init.psf"
 RUNTIME_DIR="$PSS_ROOT/runtime"
 TOP_ACTION="${TOP_ACTION:-scenario_soc_mixed_a}"
 SEED="${SEED:-random}"
@@ -45,17 +46,37 @@ find_generated_c() {
   find "$dir" -type f -name '*.c' | head -n 1
 }
 
-inject_runtime_header() {
+patch_runtime_header_once() {
   local generated_c="$1"
-  local tmp_file
+  local tmp_file="${generated_c}.tmp"
+  local need_include=0
+  local need_top_action=0
+  local need_seed=0
 
-  tmp_file="${generated_c}.tmp"
+  grep -q '#include "pss_runtime.h"' "$generated_c" || need_include=1
+  grep -q 'PSS_TOP_ACTION_NAME' "$generated_c" || need_top_action=1
+  grep -q 'PSS_SEED_VALUE' "$generated_c" || need_seed=1
+
+  if [[ "$need_include" -eq 0 && "$need_top_action" -eq 0 && "$need_seed" -eq 0 ]]; then
+    return 0
+  fi
+
   {
-    printf '#define PSS_TOP_ACTION_NAME "%s"\n' "$TOP_ACTION"
-    printf '#define PSS_SEED_VALUE "%s"\n' "$SEED"
-    printf '#include "pss_runtime.h"\n'
+    if [[ "$need_top_action" -eq 1 ]]; then
+      printf '#define PSS_TOP_ACTION_NAME "%s"\n' "$TOP_ACTION"
+    fi
+
+    if [[ "$need_seed" -eq 1 ]]; then
+      printf '#define PSS_SEED_VALUE "%s"\n' "$SEED"
+    fi
+
+    if [[ "$need_include" -eq 1 ]]; then
+      printf '#include "pss_runtime.h"\n'
+    fi
+
     cat "$generated_c"
   } > "$tmp_file"
+
   mv "$tmp_file" "$generated_c"
 }
 
@@ -71,16 +92,22 @@ ensure_wrapper_main() {
     return 0
   fi
 
-  cat > "$wrapper_c" <<EOF
-#include "pss_runtime.h"
-#include "${generated_h}"
+  {
+    echo '#include "pss_runtime.h"'
 
-int main(void)
-{
-    ${PERSPEC_MAIN_FUNCTION}();
-    return 0;
-}
-EOF
+    if [[ -f "$generated_dir/$generated_h" ]]; then
+      echo "#include \"$generated_h\""
+    else
+      echo "extern void ${PERSPEC_MAIN_FUNCTION}(void);"
+    fi
+
+    echo ''
+    echo 'int main(void)'
+    echo '{'
+    echo "  ${PERSPEC_MAIN_FUNCTION}();"
+    echo '  return 0;'
+    echo '}'
+  } > "$wrapper_c"
 }
 
 case "$PSS_FLOW_MODE" in
@@ -96,9 +123,9 @@ esac
 if [[ "$PSS_FLOW_MODE" == "direct_c" ]]; then
   echo "[run] Using PSS direct-C realization flow"
   (
-    cd "$OUT_DIR"
+    cd "$MODEL_DIR"
     perspec generate \
-      -pss "$MODEL_DIR/pss_top.pss" \
+      -f "$MODEL_INIT_PSF" \
       -top_action "$TOP_ACTION" \
       -seed "$SEED" \
       -target_dir "$PERSPEC_TARGET_DIR" \
@@ -107,29 +134,32 @@ if [[ "$PSS_FLOW_MODE" == "direct_c" ]]; then
       > "$PERSPEC_LOG" 2>&1
   )
 
-  GENERATED_C="$(find_generated_c "$PERSPEC_TARGET_DIR")"
-  if [[ -z "$GENERATED_C" ]]; then
+  PERSPEC_C="$(find_generated_c "$PERSPEC_TARGET_DIR")"
+  if [[ -z "$PERSPEC_C" || ! -f "$PERSPEC_C" ]]; then
     echo "[error] Cannot locate Perspec generated C testcase under $PERSPEC_TARGET_DIR" >&2
     echo "[error] Check $PERSPEC_LOG" >&2
     exit 1
   fi
 
-  GENERATED_DIR="$(cd "$(dirname "$GENERATED_C")" && pwd)"
+  rm -rf "$CASE_SRC_DIR"
+  mkdir -p "$CASE_SRC_DIR"
 
-  cp "$RUNTIME_DIR/pss_runtime.h" "$GENERATED_DIR/pss_runtime.h"
-  cp "$RUNTIME_DIR/pss_runtime.c" "$GENERATED_DIR/pss_runtime.c"
-  cp "$RUNTIME_DIR/slnp_macros.h" "$GENERATED_DIR/slnp_macros.h"
-  cp "$RUNTIME_DIR/perspec_direct_support.c" "$GENERATED_DIR/perspec_direct_support.c"
+  cp "$PERSPEC_C" "$GENERATED_C"
 
-  if ! grep -q '#include "pss_runtime.h"' "$GENERATED_C"; then
-    inject_runtime_header "$GENERATED_C"
+  find "$(dirname "$PERSPEC_C")" -maxdepth 1 -type f -name '*.h' -exec cp {} "$CASE_SRC_DIR/" \;
+
+  PERSPEC_H="${PERSPEC_C%.c}.h"
+  if [[ -f "$PERSPEC_H" ]]; then
+    cp "$PERSPEC_H" "$CASE_SRC_DIR/"
   fi
 
-  if ! grep -q 'PSS_TOP_ACTION_NAME' "$GENERATED_C"; then
-    inject_runtime_header "$GENERATED_C"
-  fi
+  cp "$RUNTIME_DIR/pss_runtime.h" "$CASE_SRC_DIR/pss_runtime.h"
+  cp "$RUNTIME_DIR/pss_runtime.c" "$CASE_SRC_DIR/pss_runtime.c"
+  cp "$RUNTIME_DIR/slnp_macros.h" "$CASE_SRC_DIR/slnp_macros.h"
+  cp "$RUNTIME_DIR/perspec_direct_support.c" "$CASE_SRC_DIR/perspec_direct_support.c"
 
-  ensure_wrapper_main "$GENERATED_DIR" "$GENERATED_C"
+  patch_runtime_header_once "$GENERATED_C"
+  ensure_wrapper_main "$CASE_SRC_DIR" "$GENERATED_C"
 else
   echo "[run] Using legacy Python C generator flow"
   (

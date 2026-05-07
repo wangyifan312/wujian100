@@ -3,6 +3,9 @@ localparam bit [31:0] WJ100_SW_SYNC_START_ADDR = 32'h2000_7c60;
 localparam bit [31:0] WJ100_SW_SYNC_STAGE_ADDR = 32'h2000_7c64;
 localparam bit [31:0] WJ100_SW_SYNC_DONE_ADDR = 32'h2000_7c68;
 localparam bit [31:0] WJ100_SW_SYNC_SIGNATURE_ADDR = 32'h2000_7c6c;
+localparam bit [31:0] WJ100_SW_SYNC_OP_ADDR = 32'h2000_7c70;
+localparam bit [31:0] WJ100_SW_SYNC_ARG0_ADDR = 32'h2000_7c74;
+localparam bit [31:0] WJ100_SW_SYNC_ARG1_ADDR = 32'h2000_7c78;
 localparam bit [31:0] WJ100_UART0_BASE    = 32'h5002_8000;
 localparam bit [31:0] WJ100_UART1_BASE    = 32'h6002_8000;
 localparam bit [31:0] WJ100_USI_FIFO      = 32'h0000_0008;
@@ -78,6 +81,9 @@ class wj100_env_cfg extends uvm_object;
   bit [31:0] sw_stage_addr;
   bit [31:0] sw_done_addr;
   bit [31:0] sw_signature_addr;
+  bit [31:0] sw_op_addr;
+  bit [31:0] sw_arg0_addr;
+  bit [31:0] sw_arg1_addr;
   wj100_usi_uart_agent_cfg usi_uart_cfg;
 
   function new(string name = "wj100_env_cfg");
@@ -99,6 +105,9 @@ class wj100_env_cfg extends uvm_object;
     sw_stage_addr         = WJ100_SW_SYNC_STAGE_ADDR;
     sw_done_addr          = WJ100_SW_SYNC_DONE_ADDR;
     sw_signature_addr     = WJ100_SW_SYNC_SIGNATURE_ADDR;
+    sw_op_addr            = WJ100_SW_SYNC_OP_ADDR;
+    sw_arg0_addr          = WJ100_SW_SYNC_ARG0_ADDR;
+    sw_arg1_addr          = WJ100_SW_SYNC_ARG1_ADDR;
     usi_uart_cfg = wj100_usi_uart_agent_cfg::type_id::create("usi_uart_cfg");
   endfunction
 endclass

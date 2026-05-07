@@ -1,0 +1,129 @@
+package wj100_directc_bridge_pkg {
+
+import wj100_lifecycle_pkg::*;
+import wj100_uart_pkg::*;
+import wj100_timer_pkg::*;
+import wj100_mem_pkg::*;
+import wj100_dma_pkg::*;
+
+extend component soc_ctrl_c {
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
+}
+
+extend component uart_c {
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
+}
+
+extend component timer_c {
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
+}
+
+extend component mem_c {
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
+}
+
+extend component dma_c {
+  exec declaration C = """
+#ifndef PSS_TOP_ACTION_NAME
+#define PSS_TOP_ACTION_NAME "pss_direct_c"
+#endif
+#ifndef PSS_SEED_VALUE
+#define PSS_SEED_VALUE "unknown_seed"
+#endif
+#include "pss_runtime.h"
+""";
+}
+
+extend action soc_ctrl_c::boot_soc_a {
+  exec body C = """
+      pss_soc_boot(PSS_TOP_ACTION_NAME, PSS_SEED_VALUE);
+  """;
+}
+
+extend action soc_ctrl_c::config_uart_a {
+  exec body C = """
+      pss_soc_uart_config();
+  """;
+}
+
+extend action soc_ctrl_c::config_timer_a {
+  exec body C = """
+      pss_soc_timer_prepare();
+  """;
+}
+
+extend action uart_c::core_uart_tx_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_UART_TX, {{payload}}, 0);
+  """;
+}
+
+extend action uart_c::core_uart_rx_check_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_UART_RX_CHECK, {{payload}}, 0);
+  """;
+}
+
+extend action timer_c::timer_poll_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_TIMER_POLL, {{load_count}}, 0);
+  """;
+}
+
+extend action mem_c::soc_mem_write_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_MEM_WRITE, {{slot}}, {{data}});
+  """;
+}
+
+extend action mem_c::soc_mem_check_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_MEM_CHECK, {{slot}}, {{data}});
+  """;
+}
+
+extend action dma_c::dma_memcpy_a {
+  exec body C = """
+      pss_soc_direct_action(PSS_SOC_DMA_MEMCPY, {{slot}}, {{words}});
+  """;
+}
+
+extend action soc_ctrl_c::done_a {
+  exec body C = """
+      pss_soc_finalize_direct();
+  """;
+}
+
+}  // package wj100_directc_bridge_pkg

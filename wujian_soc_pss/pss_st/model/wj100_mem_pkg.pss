@@ -1,0 +1,40 @@
+package wj100_mem_pkg {
+
+component mem_c {
+  action soc_mem_write_a {
+    rand bit[8] slot;
+    rand bit[16] data;
+
+    constraint slot in [0..7];
+    constraint data in [1..65535];
+  };
+
+  action soc_mem_check_a {
+    rand bit[8] slot;
+    rand bit[16] data;
+
+    constraint slot in [0..7];
+    constraint data in [1..65535];
+  };
+
+  action mem_write_check_pair_a {
+    rand bit[8] pair_slot;
+    rand bit[16] pair_data;
+
+    constraint pair_slot in [0..7];
+    constraint pair_data in [1..65535];
+
+    activity {
+      do soc_mem_write_a with {
+        slot == pair_slot;
+        data == pair_data;
+      };
+      do soc_mem_check_a with {
+        slot == pair_slot;
+        data == pair_data;
+      };
+    };
+  };
+}
+
+}  // package wj100_mem_pkg

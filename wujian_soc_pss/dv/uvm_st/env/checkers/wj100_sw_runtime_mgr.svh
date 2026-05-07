@@ -12,10 +12,20 @@ class wj100_sw_runtime_mgr extends uvm_component;
   int unsigned stage_count;
   int unsigned done_count;
   int unsigned signature_count;
+  int unsigned op_count;
+  int unsigned arg0_count;
+  int unsigned arg1_count;
   int unsigned pass_mark_count;
   int unsigned fail_mark_count;
+  bit [31:0] last_op;
+  bit [31:0] last_arg0;
+  bit [31:0] last_arg1;
   bit [31:0] last_stage_value;
   bit [31:0] last_signature_value;
+  bit [7:0]  sig_uart_tx_count;
+  bit [7:0]  sig_timer_poll_count;
+  bit [7:0]  sig_dma_memcpy_count;
+  bit [7:0]  sig_mem_write_count;
 
   function new(string name = "wj100_sw_runtime_mgr", uvm_component parent = null);
     super.new(name, parent);
@@ -120,8 +130,9 @@ class wj100_sw_runtime_mgr extends uvm_component;
       last_stage_value = txn.data;
       state = WJ100_SW_STAGE_ACTIVE;
       `uvm_info("SW_RT",
-                $sformatf("Software TEST_STAGE observed value=0x%08x (%s) count=%0d",
-                          last_stage_value, stage_name(last_stage_value), stage_count),
+                $sformatf("Software TEST_STAGE observed value=0x%08x (%s) count=%0d op=0x%08x arg0=0x%08x arg1=0x%08x",
+                          last_stage_value, stage_name(last_stage_value), stage_count,
+                          last_op, last_arg0, last_arg1),
                 UVM_MEDIUM)
     end
     else if (txn.addr == cfg.sw_done_addr) begin
@@ -135,27 +146,66 @@ class wj100_sw_runtime_mgr extends uvm_component;
     else if (txn.addr == cfg.sw_signature_addr) begin
       signature_count++;
       last_signature_value = txn.data;
+      sig_uart_tx_count = txn.data[31:24];
+      sig_timer_poll_count = txn.data[23:16];
+      sig_dma_memcpy_count = txn.data[15:8];
+      sig_mem_write_count = txn.data[7:0];
       `uvm_info("SW_RT",
                 $sformatf("Software TEST_SIGNATURE observed value=0x%08x count=%0d",
                           last_signature_value, signature_count),
+                UVM_MEDIUM)
+    end
+    else if (txn.addr == cfg.sw_op_addr) begin
+      op_count++;
+      last_op = txn.data;
+      `uvm_info("SW_RT",
+                $sformatf("SW op = 0x%08x", txn.data),
+                UVM_MEDIUM)
+    end
+    else if (txn.addr == cfg.sw_arg0_addr) begin
+      arg0_count++;
+      last_arg0 = txn.data;
+      `uvm_info("SW_RT",
+                $sformatf("SW arg0 = 0x%08x", txn.data),
+                UVM_MEDIUM)
+    end
+    else if (txn.addr == cfg.sw_arg1_addr) begin
+      arg1_count++;
+      last_arg1 = txn.data;
+      `uvm_info("SW_RT",
+                $sformatf("SW arg1 = 0x%08x", txn.data),
                 UVM_MEDIUM)
     end
   endfunction
 
   function void report_phase(uvm_phase phase);
     super.report_phase(phase);
-    `uvm_info("SW_RT_SUMMARY",
-              $sformatf("state=%s start=%0d stage=%0d done=%0d signature=%0d pass_mark=%0d fail_mark=%0d last_stage=0x%08x (%s) last_sig=0x%08x",
+    `uvm_info("SW_RUNTIME_SUMMARY",
+              $sformatf("state=%s start=%0d stage=%0d done=%0d signature=%0d op=%0d arg0=%0d arg1=%0d pass_mark=%0d fail_mark=%0d last_stage=0x%08x (%s) last_sig=0x%08x last_op=0x%08x last_arg0=0x%08x last_arg1=0x%08x",
                         state_name(),
                         start_count,
                         stage_count,
                         done_count,
                         signature_count,
+                        op_count,
+                        arg0_count,
+                        arg1_count,
                         pass_mark_count,
                         fail_mark_count,
                         last_stage_value,
                         stage_name(last_stage_value),
-                        last_signature_value),
+                        last_signature_value,
+                        last_op,
+                        last_arg0,
+                        last_arg1),
+              UVM_LOW)
+    `uvm_info("PSS_SIGNATURE",
+              $sformatf("signature=0x%08x uart_tx=%0d timer=%0d dma=%0d mem_wr=%0d",
+                        last_signature_value,
+                        sig_uart_tx_count,
+                        sig_timer_poll_count,
+                        sig_dma_memcpy_count,
+                        sig_mem_write_count),
               UVM_LOW)
   endfunction
 endclass

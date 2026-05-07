@@ -1,137 +1,69 @@
-import std_pkg::*;
+import wj100_lifecycle_pkg::*;
+import wj100_uart_pkg::*;
+import wj100_timer_pkg::*;
+import wj100_mem_pkg::*;
+import wj100_dma_pkg::*;
 
 component pss_top {
-  exec declaration C = """
-#ifndef PSS_TOP_ACTION_NAME
-#define PSS_TOP_ACTION_NAME "pss_direct_c"
-#endif
-#ifndef PSS_SEED_VALUE
-#define PSS_SEED_VALUE "unknown_seed"
-#endif
-#include "pss_runtime.h"
-""";
+  soc_ctrl_c soc_ctrl;
+  uart_c uart0;
+  timer_c timer0;
+  mem_c mem0;
+  dma_c dma0;
 
   action boot_soc_a {
-    exec body C = """
-        pss_soc_boot(PSS_TOP_ACTION_NAME, PSS_SEED_VALUE);
-    """;
+    activity {
+      boot: do soc_ctrl_c::boot_soc_a;
+      constraint boot.comp == comp.soc_ctrl;
+    };
   };
 
   action config_uart_a {
-    exec body C = """
-        pss_soc_uart_config();
-    """;
+    activity {
+      cfg: do soc_ctrl_c::config_uart_a;
+      constraint cfg.comp == comp.soc_ctrl;
+    };
   };
 
   action config_timer_a {
-    exec body C = """
-        pss_soc_timer_prepare();
-    """;
-  };
-
-  action core_uart_tx_a {
-    rand bit[8] payload;
-
-    constraint payload in [1..255];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_UART_TX, {{payload}}, 0);
-    """;
-  };
-
-  action core_uart_rx_check_a {
-    rand bit[8] payload;
-
-    constraint payload in [1..255];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_UART_RX_CHECK, {{payload}}, 0);
-    """;
-  };
-
-  action timer_poll_a {
-    rand bit[16] load_count;
-
-    constraint load_count in [64..1024];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_TIMER_POLL, {{load_count}}, 0);
-    """;
-  };
-
-  action soc_mem_write_a {
-    rand bit[8] slot;
-    rand bit[16] data;
-
-    constraint slot in [0..7];
-    constraint data in [1..65535];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_MEM_WRITE, {{slot}}, {{data}});
-    """;
-  };
-
-  action soc_mem_check_a {
-    rand bit[8] slot;
-    rand bit[16] data;
-
-    constraint slot in [0..7];
-    constraint data in [1..65535];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_MEM_CHECK, {{slot}}, {{data}});
-    """;
-  };
-
-  action dma_memcpy_a {
-    rand bit[8] slot;
-    rand bit[8] words;
-
-    constraint slot in [0..7];
-    constraint words in [1..8];
-
-    exec body C = """
-        pss_soc_direct_action(PSS_SOC_DMA_MEMCPY, {{slot}}, {{words}});
-    """;
+    activity {
+      cfg: do soc_ctrl_c::config_timer_a;
+      constraint cfg.comp == comp.soc_ctrl;
+    };
   };
 
   action done_a {
-    exec body C = """
-        pss_soc_finalize_direct();
-    """;
+    activity {
+      fin: do soc_ctrl_c::done_a;
+      constraint fin.comp == comp.soc_ctrl;
+    };
   };
 
   action core_tx_rx_pair_a {
-    rand bit[8] pair_payload;
-
-    constraint pair_payload in [1..255];
-
     activity {
-      do core_uart_tx_a with {
-        payload == pair_payload;
-      };
-      do core_uart_rx_check_a with {
-        payload == pair_payload;
-      };
+      pair: do uart_c::core_tx_rx_pair_a;
+      constraint pair.comp == comp.uart0;
     };
   };
 
   action mem_write_check_pair_a {
-    rand bit[8] pair_slot;
-    rand bit[16] pair_data;
-
-    constraint pair_slot in [0..7];
-    constraint pair_data in [1..65535];
-
     activity {
-      do soc_mem_write_a with {
-        slot == pair_slot;
-        data == pair_data;
-      };
-      do soc_mem_check_a with {
-        slot == pair_slot;
-        data == pair_data;
-      };
+      pair: do mem_c::mem_write_check_pair_a;
+      constraint pair.comp == comp.mem0;
+    };
+  };
+
+  action timer_poll_a {
+    activity {
+      poll: do timer_c::timer_poll_a;
+      constraint poll.comp == comp.timer0;
+    };
+  };
+
+  action dma_memcpy_a {
+    activity {
+      copy: do dma_c::dma_memcpy_a;
+      constraint copy.comp == comp.dma0;
     };
   };
 
@@ -216,4 +148,4 @@ component pss_top {
       do done_a;
     };
   };
-};
+}
